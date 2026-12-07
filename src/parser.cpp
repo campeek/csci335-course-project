@@ -77,7 +77,10 @@ SourceLine parseLine(std::string line) {
     thisLine.operand = operand;
 
     if(hasLabel){
-        curSection.symtab[label] = curBlock.locctr;
+        // if this isn't here, the new section's name
+        // ends up in the old section's symtab
+        if (mnem != "CSECT")
+            curSection.symtab[label] = curBlock.locctr;
     }
 
     if(mnem == "START"){
@@ -106,7 +109,37 @@ SourceLine parseLine(std::string line) {
         // wait, wouldn't it already be there? since it has a label??
     } else if(mnem == "LTORG"){
         dumpLiterals(curProgram);
-    }else {
+    } else if (mnem == "USE") {
+        // USE with no operand returns to default block
+        // check if operand is empty
+        std::string blockName = operand.empty() ? "DEFAULT" : operand;
+
+        // try_emplace doesn't overwrite so this doesn't create a new block if
+        // it already exists
+        auto [itr, inserted] = curSection.blocks.try_emplace(blockName);
+        if (inserted) {
+            // if it's new, we need to set the index
+            itr->second.index = curSection.blocks.size() - 1;
+        }
+        curSection.currentBlock = blockName;
+    } else if (mnem == "CSECT") {
+        // really similar to USE with just a bit more work
+
+        // when we switch blocks, we need to dump out literals
+        dumpLiterals(curProgram);
+
+        auto [itr, inserted] = curProgram.controlSections.try_emplace(label);
+
+        if (inserted) {
+            ControlSection& section = itr->second;
+            section.currentBlock = "DEFAULT";
+            section.blocks.try_emplace("DEFAULT");
+
+            curProgram.currentSection = label;
+        } else {
+            // TODO: duplicate CSECT, freak out
+        }
+    } else {
         // check for leading + for format 4
         bool extended = !mnem.empty() && mnem[0] == '+';
         if(extended) mnem.erase(0,1); // cut off the + cuz it'll mess up the lookup

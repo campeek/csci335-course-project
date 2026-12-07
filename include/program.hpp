@@ -32,6 +32,7 @@ struct SourceLine{
 struct ProgramBlock {
     int locctr = 0;
     int startAddr = 0;
+    int index = 0;
 
     std::vector<SourceLine> lines;
 };

@@ -11,6 +11,7 @@ add_executable(sicxe
 	src/main.cpp
     src/parser.cpp
 	src/literal.cpp
+	src/macro_processor.cpp
 
 )
 
