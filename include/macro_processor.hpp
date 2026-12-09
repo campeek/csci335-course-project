@@ -11,6 +11,8 @@
 
 #include "token.hpp"
 
+#include <functional>
+
 enum class NodeType {
     NUMBER,
     SYMBOL,
@@ -53,3 +55,5 @@ struct EvalResult {
     int value;
     int relocationBalance;
 };
+
+using SymbolResolver = std::function<EvalResult(const std::string&)>;

@@ -22,4 +22,4 @@ std::unique_ptr<ExprNode> parseExpression(TokenStream& stream);
 std::unique_ptr<ExprNode> parseTerm(TokenStream& stream);
 std::unique_ptr<ExprNode> parseFactor(TokenStream& stream);
 
-EvalResult evaluate(const ExprNode& root, ...);
+EvalResult evaluate(const ExprNode& node, const SymbolResolver& resolve, int location);

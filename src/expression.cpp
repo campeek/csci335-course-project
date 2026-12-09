@@ -27,7 +27,7 @@ std::vector<Token> tokenize(const std::string& input) {
             }
 
             std::string number = input.substr(start, i-start);
-            std::cout << "parsed number: " << number << "\n";
+            //std::cout << "parsed number: " << number << "\n";
             tokens.push_back({.type = TokenType::NUMBER, .value = number});
         } else if (std::isalpha(c)) {
             int start = i;
@@ -38,11 +38,11 @@ std::vector<Token> tokenize(const std::string& input) {
             }
 
             std::string str = input.substr(start, i-start);
-            std::cout << "parsed string: " << str << "\n";
+            //std::cout << "parsed string: " << str << "\n";
             tokens.push_back({.type = TokenType::SYMBOL, .value = str});
         } else {
             // anything else is an operator of some sort
-            std::cout << "parsed op: " << c << "\n";
+            //std::cout << "parsed op: " << c << "\n";
             Token token = {.value = std::string{c}};
             if (c == '(') {
                 token.type = TokenType::LPAR;
@@ -59,6 +59,7 @@ std::vector<Token> tokenize(const std::string& input) {
             }
 
             tokens.push_back(token);
+            i++;
         }
     }
     tokens.push_back({.type = TokenType::END});
@@ -164,6 +165,63 @@ std::unique_ptr<ExprNode> parseFactor(TokenStream& stream) {
     throw std::runtime_error("Invalid symbol");
 }
 
-EvalResult evaluate(const ExprNode& root, ...) {
+EvalResult evaluate(const ExprNode& node, const SymbolResolver& resolve, int location) {
+    // handle non-operator cases
+    switch (node.type) {
+    case NodeType::NUMBER:
+        return {.value = std::stoi(node.value), .relocationBalance = 0};
+    case NodeType::SYMBOL:
+        return resolve(node.value);
+    case NodeType::LOCATION:
+        return {.value = location, .relocationBalance = 1};
+    case NodeType::OPERATOR:
+        break;
+    }
 
+    // at this point, our node is some sort of operator, so eval both sides of it
+    EvalResult left = evaluate(*node.left, resolve, location);
+    EvalResult right = evaluate(*node.right, resolve, location);
+
+    // now we have both sides fully evaluated, we just do the math
+    char op = node.value.at(0);
+    if (op == '+') {
+        return{
+            .value = left.value + right.value,
+            .relocationBalance = left.relocationBalance + right.relocationBalance
+        };
+    }
+    if (op == '-') {
+        return{
+            .value = left.value - right.value,
+            .relocationBalance = left.relocationBalance - right.relocationBalance
+        };
+    }
+    if (op == '*') {
+        // multiplication and division are strictly absolute
+        // so if we're working with relatives, freak out
+        bool bal = (left.relocationBalance != 0 || right.relocationBalance != 0);
+        if (bal) {
+            throw std::runtime_error("Invalid relocation balance");
+        }
+        return {
+            .value = left.value * right.value,
+            .relocationBalance = 0
+        };
+    }
+    if (op == '/') {
+        // check for div by zero
+        if (right.value == 0) {
+            throw std::runtime_error("Division by zero in evaluation");
+        }
+        bool bal = (left.relocationBalance != 0 || right.relocationBalance != 0);
+        if (bal) {
+            throw std::runtime_error("Invalid relocation balance");
+        }
+        return {
+            .value = left.value / right.value,
+            .relocationBalance = 0
+        };
+    }
+
+    throw std::runtime_error("Invalid operator in evaluation");
 }

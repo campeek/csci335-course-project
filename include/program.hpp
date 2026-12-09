@@ -14,19 +14,18 @@
 #include <map>
 
 struct SourceLine{
-	int lineNumber;
+    int lineNumber;
+    std::string raw;
+    std::string label;
 
-	std::string raw;
-
-	std::string label;
     OpCode opcode;
     std::string mnemonic;
-	std::string operand;
-	std::string comment;
+    std::string operand;
+    std::string comment;
 
-	int address = 0;
-	
-	std::vector<int> objectCode;
+    int address = 0;
+
+    std::vector<int> objectCode;
 };
 
 struct ProgramBlock {
@@ -37,9 +36,14 @@ struct ProgramBlock {
     std::vector<SourceLine> lines;
 };
 
+struct Symbol {
+    int value;
+    bool relative;
+};
+
 struct ControlSection {
     std::map<std::string, ProgramBlock> blocks;
-    std::unordered_map<std::string, int> symtab;
+    std::unordered_map<std::string, Symbol> symtab;
     std::unordered_map<std::string, Literal> littab;
 
     int length = 0;

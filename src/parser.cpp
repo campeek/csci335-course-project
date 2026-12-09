@@ -6,11 +6,14 @@
 
 #include "parser.hpp"
 
+#include "expression.hpp"
+
 #include <cstdint>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <ranges>
+#include <vector>
 
 std::vector<SourceLine> lines;
 
@@ -77,10 +80,10 @@ SourceLine parseLine(std::string line) {
     thisLine.operand = operand;
 
     if(hasLabel){
-        // if this isn't here, the new section's name
-        // ends up in the old section's symtab
-        if (mnem != "CSECT")
-            curSection.symtab[label] = curBlock.locctr;
+        // new CSECT name can't end up in old CSECT symtab, that would be dumb
+        // EQU needs to be parsed before we can work with it
+        if (mnem != "CSECT" && mnem != "EQU")
+            curSection.symtab[label] = {.value = curBlock.locctr, .relative = true};
     }
 
     if(mnem == "START"){
@@ -105,8 +108,36 @@ SourceLine parseLine(std::string line) {
     } else if(mnem == "END"){ // just store the operand for pass 2 to deal with
         thisLine.operand = operand;
         dumpLiterals(curProgram);
-    } else if(mnem == "EQU"){ // constant def - add to symtab
-        // wait, wouldn't it already be there? since it has a label??
+    } else if(mnem == "EQU"){ // constant def
+        std::vector<Token> tokens = tokenize(operand);
+        TokenStream stream{.tokens = tokens};
+
+        auto tree = parseExpression(stream);
+
+        // cook up our resolver lambda
+        // all this does is find a symbol in our symtab
+        SymbolResolver resolve = [&](const std::string& name) -> EvalResult {
+            auto it = curSection.symtab.find(name);
+
+            if (it == curSection.symtab.end()) {
+                throw std::runtime_error("Undefined symbol: " + name);
+            }
+
+            const auto& symbol = it->second;
+
+            return {
+                .value = symbol.value,
+                .relocationBalance = symbol.relative ? 1:0
+            };
+        };
+
+        auto result = evaluate(*tree, resolve, curBlock.locctr);
+
+        if (result.relocationBalance > 1 || result.relocationBalance < 0)
+            throw std::runtime_error("Illegal relative expression");
+
+        curSection.symtab[label] = {.value = result.value, .relative = result.relocationBalance != 0};
+
     } else if(mnem == "LTORG"){
         dumpLiterals(curProgram);
     } else if (mnem == "USE") {
@@ -180,6 +211,7 @@ SourceLine parseLine(std::string line) {
     }
 
     std::cout << " mnem: " << mnem << " operand: " << operand << " opcode: " << opcode << " address: 0x" << std::hex << std::uppercase << thisLine.address << std::dec << "\n";
+    curBlock.lines.push_back(thisLine);
     return thisLine; 
 }
 
@@ -203,7 +235,7 @@ Program readAsm(std::string fileName){
     ControlSection& curSection = curProgram.controlSections[curProgram.currentSection];
     std::cout << "generated symtable:\n";
     for(const auto& [sym, addr] : curSection.symtab){
-        std::cout << sym << " : 0x" << std::hex << std::uppercase << addr << std::dec << "\n";
+        std::cout << sym << " : 0x" << std::hex << std::uppercase << addr.value << std::dec << " relative: " << addr.relative << "\n";
     }
 
     file.close();
