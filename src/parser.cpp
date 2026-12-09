@@ -167,7 +167,7 @@ void parseLine(std::string line) {
 
             curProgram.currentSection = label;
         } else {
-            // TODO: duplicate CSECT, freak out
+            throw std::runtime_error("duplicate CSECT");
         }
     } else {
         // check for leading + for format 4
@@ -186,8 +186,7 @@ void parseLine(std::string line) {
         if(optab.contains(mnem)){
             opcode = optab.at(mnem);
         } else {
-            //TODO: handle error better
-            std::cout << "unknown instruction: " << mnem << "\n";
+            throw std::runtime_error("Unknown instruction: " + mnem);
         }
 
         // generate SourceLine struct
