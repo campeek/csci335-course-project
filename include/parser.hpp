@@ -19,7 +19,7 @@ extern std::unordered_map<std::string, OpCode> optab;
 //extern std::unordered_map<std::string, Literal> littab;
 
 int byteLength(std::string op);
-SourceLine parseLine(std::string line);
+void parseLine(std::string line);
 
 Program readAsm(const std::vector<std::string>& sourceLines);
 

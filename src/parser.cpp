@@ -42,11 +42,10 @@ std::unordered_map<std::string, OpCode> optab = {
     {"FIX",     {0xC4, 1}},
 };
 
-SourceLine parseLine(std::string line) {
+void parseLine(std::string line) {
 
-    // all this function needs to care about is handling the incoming string
-    // it doesnt modify anything "directly"
-
+    if (line.at(0) == '.')
+        return;
     // if line doesn't have a label, it has to start with a space
     bool hasLabel = !line.empty() && !std::isspace(static_cast<unsigned char>(line[0]));
     std::istringstream iss(line);
@@ -212,7 +211,6 @@ SourceLine parseLine(std::string line) {
 
     std::cout << " mnem: " << mnem << " operand: " << operand << " opcode: " << opcode << " address: 0x" << std::hex << std::uppercase << thisLine.address << std::dec << "\n";
     curBlock.lines.push_back(thisLine);
-    return thisLine; 
 }
 
 Program readAsm(const std::vector<std::string>& sourceLines){
