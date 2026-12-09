@@ -1,5 +1,5 @@
 /* macro_processor.hpp
- *  Cameron Peek
+ * Cameron Peek
  * 10/13/26
  *
  *
@@ -7,11 +7,38 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <vector>
+
+#include "token.hpp"
 
 enum class NodeType {
     NUMBER,
     SYMBOL,
-    OPERATOR
+    OPERATOR,
+    LOCATION
+};
+
+
+
+struct TokenStream {
+  const std::vector<Token>& tokens;
+    int pos = 0;
+
+    const Token& peek() {
+        return tokens.at(pos);
+    }
+
+    Token consume() {
+        return tokens.at(pos++);
+    }
+
+    bool matches(TokenType type) {
+        if (peek().type == type) {
+            pos++;
+            return true;
+        }
+        return false;
+    }
 };
 
 struct ExprNode {
@@ -26,5 +53,3 @@ struct EvalResult {
     int value;
     int relocationBalance;
 };
-
-std::unique_ptr<ExprNode> parseExpression(const std::string& expr);

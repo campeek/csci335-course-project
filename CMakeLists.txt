@@ -12,7 +12,7 @@ add_executable(sicxe
     src/parser.cpp
 	src/literal.cpp
 	src/macro_processor.cpp
-
+	src/expression.cpp
 )
 
 target_include_directories(sicxe PRIVATE
