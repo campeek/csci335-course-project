@@ -21,7 +21,7 @@ extern std::unordered_map<std::string, OpCode> optab;
 int byteLength(std::string op);
 SourceLine parseLine(std::string line);
 
-Program readAsm(std::string fileName);
+Program readAsm(const std::vector<std::string>& sourceLines);
 
 static void parseLiteral(Literal& lit, std::string operand);
 void dumpLiterals(Program& program);

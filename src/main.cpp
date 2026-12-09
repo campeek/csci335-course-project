@@ -111,6 +111,8 @@ void destroyWindows() {
     delwin(listingWin);
     delwin(footerWin);
 }
+
+// please hold while i invoke the ancient runes
 void doCurses() {
     initscr();
     cbreak();
@@ -147,18 +149,52 @@ void doCurses() {
 
 }
 
+// some of the provided assembly files use \r line endings
+// c++ getline() hates this because it wants \n
+// so lets fix it
+
+// this also normalizes windows CRLF line ends too
+std::string fixLineEndings(const std::string& input) {
+    std::string output;
+    output.reserve(input.size());
+
+    for (int i=0; i< input.size(); ++i) {
+        // if we find a CR
+        if (input[i] == '\r') {
+            // replace it with LF
+            output+='\n';
+
+            // look ahead to see if the next char is LF
+            if (i+1 < input.size() && input[i+1] == '\n') {
+                // if it is, skip it. this handles CRLF
+                // otherwise you end up with LFLF
+                ++i;
+            }
+        } else {
+            // everything else gets passed thru without modification
+            output += input[i];
+        }
+    }
+
+    return output;
+}
+
 void loadSource(const std::string& path) {
-    std::ifstream file(path);
+    std::ifstream file(path, std::ios::binary);
 
     if (!file.is_open()) {
         throw std::runtime_error("Couldn't open file " + path);
     }
 
+    std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+    std::istringstream source(fixLineEndings(contents));
+
     sourceLines.clear();
     sourceOffset = 0;
 
     std::string line;
-    while (std::getline(file, line)) {
+    while (std::getline(source, line)) {
         sourceLines.push_back(line);
     }
 
@@ -171,7 +207,7 @@ int main(int argc, char* argv[]){
         return 1;
     }
     loadSource(argv[1]);
-    Program prog = readAsm(argv[1]);
+    Program prog = readAsm(sourceLines);
 
     //listingLines.clear();
 

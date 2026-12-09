@@ -215,20 +215,8 @@ SourceLine parseLine(std::string line) {
     return thisLine; 
 }
 
-Program readAsm(std::string fileName){
-    std::ifstream file(fileName);
-
-    if(!file.is_open()){
-        std::cerr << "Couldn't open file\n";
-        return Program{}; // heres a grenade i pulled the pin for you :))
-    }
-
-    std::string line;
-
-    while(std::getline(file, line)){
-        if(!line.empty() && line.back() == '\r'){
-            line.pop_back();
-        }
+Program readAsm(const std::vector<std::string>& sourceLines){
+    for (const std::string& line : sourceLines) {
         parseLine(line);
     }
 
@@ -238,7 +226,6 @@ Program readAsm(std::string fileName){
         std::cout << sym << " : 0x" << std::hex << std::uppercase << addr.value << std::dec << " relative: " << addr.relative << "\n";
     }
 
-    file.close();
     return curProgram;
 }
 
