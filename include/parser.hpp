@@ -25,3 +25,9 @@ Program readAsm(const std::vector<std::string>& sourceLines);
 
 static void parseLiteral(Literal& lit, std::string operand);
 void dumpLiterals(Program& program);
+
+void finalizeBlocks(ControlSection& section);
+int resolveSymbol(const ControlSection& section, const Symbol& symbol);
+int resolveLiteral(const ControlSection& section, const Literal& literal);
+void resolveLines(ProgramBlock& block);
+

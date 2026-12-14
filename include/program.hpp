@@ -32,6 +32,7 @@ struct ProgramBlock {
     int locctr = 0;
     int startAddr = 0;
     int index = 0;
+    int length = 0;
 
     std::vector<SourceLine> lines;
 };
@@ -39,6 +40,7 @@ struct ProgramBlock {
 struct Symbol {
     int value;
     bool relative;
+    std::string blockName;
 };
 
 struct ControlSection {
@@ -53,6 +55,8 @@ struct ControlSection {
 struct Program{
     std::map<std::string, ControlSection> controlSections;
     std::string currentSection;
+
+    int lines = 0;
 
     Program() {
         // create a default section/block

@@ -14,6 +14,7 @@
 #include <iostream>
 #include <ranges>
 #include <vector>
+#include <algorithm>
 
 std::vector<SourceLine> lines;
 
@@ -44,6 +45,7 @@ std::unordered_map<std::string, OpCode> optab = {
 
 void parseLine(std::string line) {
 
+    curProgram.lines++;
     if (line.at(0) == '.')
         return;
     // if line doesn't have a label, it has to start with a space
@@ -77,12 +79,13 @@ void parseLine(std::string line) {
     thisLine.label = label;
     thisLine.mnemonic = mnem;
     thisLine.operand = operand;
+    thisLine.lineNumber = curProgram.lines;
 
     if(hasLabel){
         // new CSECT name can't end up in old CSECT symtab, that would be dumb
         // EQU needs to be parsed before we can work with it
         if (mnem != "CSECT" && mnem != "EQU")
-            curSection.symtab[label] = {.value = curBlock.locctr, .relative = true};
+            curSection.symtab[label] = {.value = curBlock.locctr, .relative = true, .blockName = curSection.currentBlock};
     }
 
     if(mnem == "START"){
@@ -94,12 +97,16 @@ void parseLine(std::string line) {
         }
     } else if (mnem == "WORD"){ // word literal - 3 bytes 
         curBlock.locctr += 3;
+        curBlock.length = std::max(curBlock.length, curBlock.locctr);
     } else if(mnem == "RESW"){ // reserve word - 3 bytes * operand (num words) 
         curBlock.locctr += 3*std::stoi(operand, nullptr, 16);
+        curBlock.length = std::max(curBlock.length, curBlock.locctr);
     } else if(mnem == "RESB"){ // reserve byte - operand
         curBlock.locctr += std::stoi(operand);
+        curBlock.length = std::max(curBlock.length, curBlock.locctr);
     } else if(mnem == "BYTE"){ // byte literal  - however long op is, but in bytes
         curBlock.locctr += byteLength(operand);
+        curBlock.length = std::max(curBlock.length, curBlock.locctr);
     } else if(mnem == "BASE"){ // tell assembler what's in B reg, useless to us rn
         // :)
     } else if(mnem == "NOBASE"){ // stop using base addressing, also useless rn
@@ -135,7 +142,7 @@ void parseLine(std::string line) {
         if (result.relocationBalance > 1 || result.relocationBalance < 0)
             throw std::runtime_error("Illegal relative expression");
 
-        curSection.symtab[label] = {.value = result.value, .relative = result.relocationBalance != 0};
+        curSection.symtab[label] = {.value = result.value, .relative = result.relocationBalance != 0, .blockName = curSection.currentBlock};
 
     } else if(mnem == "LTORG"){
         dumpLiterals(curProgram);
@@ -178,6 +185,7 @@ void parseLine(std::string line) {
         if(literal){
             // TODO: check for duplicates here
             auto newLit = Literal{};
+            newLit.blockName = curSection.currentBlock;
             parseLiteral(newLit, operand);
             curSection.littab[operand] = newLit;
         }
@@ -197,6 +205,7 @@ void parseLine(std::string line) {
         
         // thrugh incredible provenance, the format number is also the length of the instruction.
         curBlock.locctr += format;
+        curBlock.length = std::max(curBlock.length, curBlock.locctr);
     }
 
 
@@ -218,6 +227,19 @@ Program readAsm(const std::vector<std::string>& sourceLines){
     }
 
     ControlSection& curSection = curProgram.controlSections[curProgram.currentSection];
+
+    for (auto& [name, section] : curProgram.controlSections) {
+        finalizeBlocks(section);
+
+        for (auto&[value, symbol] : section.symtab) {
+            resolveSymbol(section, symbol);
+        }
+
+        for (auto& [name, block] : section.blocks) {
+            resolveLines(block);
+        }
+    }
+
     std::cout << "generated symtable:\n";
     for(const auto& [sym, addr] : curSection.symtab){
         std::cout << sym << " : 0x" << std::hex << std::uppercase << addr.value << std::dec << " relative: " << addr.relative << "\n";
@@ -267,11 +289,61 @@ void dumpLiterals(Program &program) {
 
 
     for (auto &lit: curSection.littab | std::views::values) {
-        if(!hasAddress(lit)) {
+        if(!lit.dumped) {
             lit.address = curBlock.locctr;
-            curBlock.locctr += lit.length;
+            lit.dumped = true;
 
-            std::cout << "emitted literal at addr: " << lit.address << " with len: " << lit.length << "\n";
+            curBlock.locctr += lit.length;
+            curBlock.length = std::max(curBlock.length, curBlock.locctr);
+
+            std::cout << "emitted literal at addr: " << resolveLiteral(curSection, lit) << " offset: " << lit.address << " with len: " << lit.length << "\n";
         }
+    }
+}
+
+void finalizeBlocks(ControlSection& section){
+
+    // since we only need the order to assign addresses
+    // the map doesn't actually care
+    // so we can just make a temp ordered array to handle addrs
+    std::vector<ProgramBlock*> orderedBlocks;
+
+    for (auto &block : section.blocks | std::views::values) {
+        orderedBlocks.push_back(&block);
+    }
+
+    std::ranges::sort(orderedBlocks, {}, &ProgramBlock::index);
+
+    int address = 0;
+
+    for (ProgramBlock* block : orderedBlocks) {
+        block->startAddr = address;
+        address += block->length;
+    }
+
+    section.length = address;
+}
+
+int resolveSymbol(const ControlSection& section, const Symbol& symbol) {
+    std::cout << "resolving symbol in block " << symbol.blockName << " offset: " << symbol.value << " resolved addr: " << section.blocks.at(symbol.blockName).startAddr + symbol.value << "\n";
+    if (!symbol.relative)
+        return symbol.value;
+
+    return section.blocks.at(symbol.blockName).startAddr + symbol.value;
+}
+
+int resolveLiteral(const ControlSection &section, const Literal &literal) {
+    return section.blocks.at(literal.blockName).startAddr + literal.address;
+}
+
+void resolveLines(ProgramBlock& block) {
+
+    for (SourceLine& line : block.lines) {
+        std::cout << line.lineNumber << "\t" << line.raw << "\t" << "addr: " << line.address << "\n";
+    }
+
+    for (SourceLine& line : block.lines) {
+        //std::cout << "resolving line " << line.lineNumber << " address: " << line.address << " block: " << block.index << "\n";
+        line.address = block.startAddr + line.address;
     }
 }
