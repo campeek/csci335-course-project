@@ -8,13 +8,14 @@
 #include "expression.hpp"
 #include "AssemblerException.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <format>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <ranges>
 #include <vector>
-#include <algorithm>
 
 std::vector<SourceLine> lines;
 
@@ -82,6 +83,18 @@ std::unordered_map<std::string, OpCode> optab = {
     {"WD",      {0xDC, 3}},
 };
 
+const std::unordered_map<std::string, int> regtab = {
+    {"A",  0},
+    {"X",  1},
+    {"L",  2},
+    {"B",  3},
+    {"S",  4},
+    {"T",  5},
+    {"F",  6},
+    {"PC", 8},
+    {"SW", 9},
+};
+
 EvalResult evalExpression(std::string operand, ControlSection &curSection,
                           ProgramBlock &curBlock) {
     std::vector<Token> tokens = tokenize(operand);
@@ -123,7 +136,7 @@ void parseLine(std::string line) {
 
     // create a new SourceLine
     // we'll figure out who it belongs to later
-    SourceLine thisLine;
+    SourceLine thisLine{};
 
     std::string label;
     std::string mnem;
@@ -289,14 +302,13 @@ void parseLine(std::string line) {
             throw std::runtime_error("Unknown instruction: " + mnem);
         }
 
+        if(extended) opcode.format++; // format 4 takes 4 bytes
+
         // generate SourceLine struct
         thisLine.opcode = opcode;
 
-        int format = opcode.format;
-        if(extended) format++; // format 4 takes 4 bytes
-        
         // thrugh incredible provenance, the format number is also the length of the instruction.
-        curBlock.locctr += format;
+        curBlock.locctr += opcode.format;
         curBlock.length = std::max(curBlock.length, curBlock.locctr);
     }
 
@@ -309,6 +321,230 @@ void parseLine(std::string line) {
 
     std::cout << " mnem: " << mnem << " operand: " << operand << " opcode: " << opcode << " address: 0x" << std::hex << std::uppercase << thisLine.address << std::dec << "\n";
     curBlock.lines.push_back(thisLine);
+}
+
+void generateObjCode(Program& program) {
+    for (auto& [name, section] : program.controlSections) {
+        assembleSection(section);
+    }
+}
+
+std::vector<LineRef> getOrderedLines(ControlSection &section) {
+    std::vector<LineRef> lines;
+
+    // pass 2 needs source lines in order (BASE, NOBASE). who knows how they ended up after we parsed em
+    for (ProgramBlock& block : section.blocks | std::views::values) {
+        for (SourceLine& line : block.lines) {
+            lines.push_back({&line, &block});
+        }
+    }
+
+    std::ranges::stable_sort(lines, {}, [](const LineRef& ref) {
+        return ref.line->lineNumber;
+    });
+
+    return lines;
+}
+
+void assembleSection(ControlSection& section) {
+    std::optional<int> baseAddr;
+
+    for (auto [line, block] : getOrderedLines(section)) {
+        int address = section.origin + block->startAddr + line->address;
+
+        // FINALLY we can handle BASE
+        if (line->mnemonic == "BASE") {
+            ResolvedOperand target = resolveOperand(line->operand, section, address);
+
+            if (target.external || !target.relative)
+                throw AssemblerException("BASE requires a local relative address", line->lineNumber);
+
+            baseAddr = target.value;
+            continue;
+        }
+
+        // if the optional is empty, we're not using BASE right now :)
+        if (line->mnemonic == "NOBASE") {
+            baseAddr.reset();
+            continue;
+        }
+
+        if (line->mnemonic == "BYTE") {
+            assembleByte(*line);
+            continue;
+        }
+
+        if (line->mnemonic == "WORD") {
+            assembleWord(*line, section, address);
+            continue;
+        }
+
+        if (line->opcode.format == 1) {
+            assembleFormat1(*line);
+        } else if (line->opcode.format == 2) {
+            assembleFormat2(*line);
+        } else if (line->opcode.format > 2){
+            assembleFormat34(*line, section, address, baseAddr);
+        }
+    }
+}
+
+//  ezpz
+void assembleFormat1(SourceLine &line) {
+    line.objectCode = {line.opcode.opcode};
+}
+
+void assembleFormat2(SourceLine &line) {
+    auto operands = split(line.operand, ',');
+
+    int r1 = 0;
+    int r2 = 0;
+
+    const std::string& mnem = line.mnemonic;
+
+
+    std::cerr << "operands \n\t";
+    for (auto op : operands) {
+        std::cerr << " " << op;
+    }
+    std::cerr << "\n";
+
+    if (mnem == "SVC") {
+        r1 = std::stoi(operands.at(0));
+
+        if (r1 < 0 || r1 > 15)
+            throw AssemblerException("Invalid SVC number", line.lineNumber);
+    } else if (mnem == "SHIFTL" || mnem == "SHIFTR") {
+        r1 = regtab.at(operands.at(0));
+        r2 = std::stoi(operands.at(1)) - 1;
+
+        if (r2<0 || r2 > 15)
+            throw AssemblerException("Invalid shift count", line.lineNumber);
+    } else if (mnem == "CLEAR" || mnem == "TIXR") {
+        r1 = regtab.at(operands.at(0));
+    } else {
+        r1 = regtab.at(operands.at(0));
+        r2 = regtab.at(operands.at(1));
+    }
+
+    line.objectCode = {line.opcode.opcode, (r1<<4) | r2};
+}
+
+void assembleFormat34(SourceLine& line, const ControlSection& section, int address, std::optional<int> baseAddress) {
+    bool n = true;
+    bool i = true;
+    bool x = false;
+    bool b = false;
+    bool p = false;
+    bool e = line.opcode.format == 4;
+
+    int field = 0;
+
+    std::string operand = line.operand;
+
+    if (operand.starts_with('#')) { // immediate
+        n = false;
+        operand.erase(0,1);
+    } else if (operand.starts_with('@')) { // indirect
+        i = false;
+        operand.erase(0,1);
+    }
+
+    if (operand.ends_with(",X")) { // indexed
+        x = true;
+        operand.resize(operand.size()-2); // chop off the X
+
+
+        if (!n || !i)
+            throw AssemblerException("Invalid indexed addressing", line.lineNumber);
+    }
+
+    if (line.mnemonic == "RSUB") {
+        if (!operand.empty() || e || x || !n || !i) {
+            throw AssemblerException("Invalid RSUB", line.lineNumber);
+        }
+        line.objectCode = {0x4F, 0x00, 0x00};
+        return;
+    }
+
+    if (operand.empty()) {
+        throw AssemblerException("Missing operand", line.lineNumber);
+    }
+
+    ResolvedOperand target = resolveOperand(operand, section, address);
+    // format 4
+    if (e) {
+        field =  target.value;
+
+        if (field < 0 || field > 0xfffff)
+            throw AssemblerException("Operand exceeds 20 bits", line.lineNumber);
+
+        // TODO: modification records
+    } else {
+        // format 3
+        if (target.external)
+            throw AssemblerException("External ref requires format 4", line.lineNumber);
+
+        if (!target.relative) {
+            // abs
+            if (target.value < 0 || target.value > 0xfff)
+                throw AssemblerException("Operand exceeds 12 bits", line.lineNumber);
+
+            field = target.value;
+        } else {
+            // check pc-relative
+            int displacement = target.value - (address+3);
+
+            if (displacement >= -2048 || displacement <= 2047) {
+                p = true;
+                field = displacement & 0xfff;
+            } else if (baseAddress.has_value()) {
+                // base-relative
+                displacement = target.value - baseAddress.value();
+
+                if (displacement < 0 || displacement > 4095)
+                    throw AssemblerException("Target out of range, use fmt 4", line.lineNumber);
+
+                b = true;
+                field = displacement;
+            } else {
+                throw AssemblerException("Target out of range, use fmt 4", line.lineNumber);
+            }
+        }
+    }
+
+    // pack it up
+    int firstByte = (line.opcode.opcode & 0xFC) | (n<<1) | i;
+
+    // xbpe
+    int flags = (x<<3) | (b<<2) | (p<<1) | e;
+
+    // make obj code
+    if (e) {
+        line.objectCode = {firstByte, (flags<<4) | ((field>>16) & 0xf), (field >> 8) & 0xff, field & 0xff};
+    } else {
+        line.objectCode = {firstByte, (flags << 4) | ((field >> 8) & 0xf), field & 0xff};
+    }
+}
+
+void assembleByte(SourceLine &line) {
+    line.objectCode = encodeByte(line.operand);
+}
+
+void assembleWord(SourceLine &line, const ControlSection &section, int address) {
+    ResolvedOperand target = resolveOperand(line.operand, section, address);
+
+    if (target.value < -0x800000 || target.value > 0xfffffff)
+        throw AssemblerException("WORD value exceeds 24 bits", line.lineNumber);
+
+    uint32_t value = static_cast<uint32_t>(target.value) & 0xffffff;
+
+    line.objectCode = {
+        static_cast<int>((value >> 16) & 0xff),
+        static_cast<int>((value >> 8) & 0xff),
+        static_cast<int>(value&0xff)};
+
+    //TODO: modification records for rel and external ops
 }
 
 Program readAsm(const std::vector<std::string>& sourceLines){
@@ -364,6 +600,40 @@ int byteLength(std::string op){
         return 0;
     }
 }
+
+std::vector<int> encodeByte(const std::string &operand) {
+    std::vector<int> bytes;
+
+    if (operand.size() < 3 || operand[1] != '\'' || operand.back() != '\'')
+        throw std::runtime_error("Invalid BYTE constant");
+
+    std::string value = operand.substr(2, operand.size() - 3);
+
+    if (operand[0] == 'C') {
+        for (unsigned char c : value) {
+            bytes.push_back(c);
+        }
+    }
+
+    else if (operand[0] == 'X') {
+        if (value.size() % 2 != 0) {
+            throw std::runtime_error("Invalid hex constant length");
+        }
+
+        if (value.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos) {
+            throw std::runtime_error("Invalid hex constant");
+        }
+
+        for (int i = 0; i<value.size(); i+=2) {
+            bytes.push_back(std::stoi(value.substr(i,2), nullptr, 16));
+        }
+    } else {
+        throw std::runtime_error("Invalid BYTE constant type");
+    }
+
+    return bytes;
+}
+
 static void parseLiteral(Literal& lit, const std::string operand) {
     if (operand[2] == '\'') {
         if (operand.back() == '\'') {
@@ -438,6 +708,52 @@ void resolveLines(ProgramBlock& block) {
     }
 }
 
+ResolvedOperand resolveOperand(const std::string &operand, const ControlSection &section, int address) {
+
+    // literals
+    if (operand.starts_with('=')) {
+        const Literal literal = section.littab.at(operand);
+
+        return {.value = resolveLiteral(section, literal), .relative = true};
+    }
+
+    // local symbol
+    if (section.symtab.contains(operand)) {
+        const Symbol symbol = section.symtab.at(operand);
+
+        return {.value = resolveSymbol(section, symbol), .relative = symbol.relative};
+    }
+
+    // external ref
+    if (std::ranges::find(section.extrefs, operand) != section.extrefs.end()) {
+        return {.value = 0, .external = true, .externalName = operand};
+    }
+
+    // new resolver so we can reuse the expression parser
+    SymbolResolver resolver = [&](const std::string& name) -> EvalResult {
+        auto itr = section.symtab.find(name);
+
+        if (itr == section.symtab.end())
+            throw std::runtime_error("Undefined symbol: " + name);
+
+        const Symbol symbol = itr->second;
+
+        return {.value = resolveSymbol(section, symbol), .relocationBalance = symbol.relative ? 1 : 0};
+    };
+
+    auto tokens = tokenize(operand);
+    TokenStream stream = {.tokens = tokens};
+    auto tree = parseExpression(stream);
+
+    auto result = evaluate(*tree, resolver, address);
+
+    if (result.relocationBalance != 0 && result.relocationBalance != 1) {
+        throw std::runtime_error("Invalid relative expr");
+    }
+
+    return {.value = result.value, .relative = result.relocationBalance==1};
+}
+
 std::vector<std::string> split(const std::string& str, char sep) {
     std::vector<std::string> strings;
     if (str.empty()) return strings;
@@ -453,4 +769,14 @@ std::vector<std::string> split(const std::string& str, char sep) {
     strings.push_back(str.substr(lastIndex));
 
     return strings;
+}
+
+std::string formatObjectCode(const std::vector<int> &bytes) {
+    std::string result;
+
+    for (int byte : bytes) {
+        result += std::format("{:02X}", byte);
+    }
+
+    return result;
 }

@@ -19,7 +19,7 @@ struct SourceLine{
     std::string raw;
     std::string label;
 
-    OpCode opcode;
+    OpCode opcode = {0, 0};
     std::string mnemonic;
     std::string operand;
     std::string comment;
@@ -57,6 +57,18 @@ struct ControlSection {
 
     std::vector<std::string> extdefs;
     std::vector<std::string> extrefs;
+};
+
+struct LineRef {
+    SourceLine* line;
+    ProgramBlock* block;
+};
+
+struct ResolvedOperand {
+    int value = 0;
+    bool relative = false;
+    bool external = false;
+    std::string externalName;
 };
 
 struct Program{

@@ -11,8 +11,8 @@
 #include <ostream>
 
 struct OpCode {
-    uint8_t opcode;
-    int format;
+    uint8_t opcode = 0;
+    int format = 0;
 };
 
 // helper func to print opcodes. otherwise C++ sees them as literal chars and tries to convert

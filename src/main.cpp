@@ -42,8 +42,9 @@ void initPanes(UIState& ui) {
     ui.panes[PaneId::SymbolTable].title = "Symbol Table";
 
     ui.panes.at(PaneId::Intermediate).header = std::format(
-    "{:<8} {:<12} {:<10} {:<24}",
-    "ADDR", "LABEL", "MNEMONIC", "OPERAND");
+        "{:>4} {:>6} {:<10} {:<8} {:<20} {:<8}",
+        "LINE", "ADDR", "LABEL", "MNEM", "OPERAND", "OBJCODE"
+    );
 
     ui.panes.at(PaneId::ControlSections).header = std::format(
     "{:<12} {:>6}",
@@ -469,19 +470,24 @@ void assemble() {
 
     prog = readAsm(sourceLines);
 
+    generateObjCode(prog);
     for (const auto &section : prog.controlSections | std::views::values) {
         for (const auto &block : section.blocks | std::views::values) {
             for (const auto& line : block.lines) {
                 listingLines.push_back(std::format(
-                    "{:06X}  {:<12} {:<10} {}",
+                    "{:>4} {:06X} {:<10} {:<8} {:<20} {:<8}",
+                    line.lineNumber,
                     line.address,
                     line.label,
                     line.mnemonic,
-                    line.operand
+                    line.operand,
+                    formatObjectCode(line.objectCode)
                 ));
             }
         }
     }
+
+    //generateObjCode(prog);
 }
 
 // please hold while i invoke the ancient runes
@@ -588,6 +594,7 @@ int main(int argc, char* argv[]){
     loadSource(argv[1]);
     doCurses();
     //assemble();
+    //generateObjCode(prog);
     return 0;
 }
 
