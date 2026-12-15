@@ -31,3 +31,5 @@ int resolveSymbol(const ControlSection& section, const Symbol& symbol);
 int resolveLiteral(const ControlSection& section, const Literal& literal);
 void resolveLines(ProgramBlock& block);
 
+std::vector<std::string> split(const std::string& str, char sep);
+

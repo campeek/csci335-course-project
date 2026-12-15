@@ -8,6 +8,7 @@
 #include <vector>
 #include <string>
 #include <unordered_map>
+#include <optional>
 #include "literal.hpp"
 #include "opcode.hpp"
 
@@ -34,6 +35,8 @@ struct ProgramBlock {
     int index = 0;
     int length = 0;
 
+    std::optional<int> savedLocctr;
+
     std::vector<SourceLine> lines;
 };
 
@@ -49,7 +52,11 @@ struct ControlSection {
     std::unordered_map<std::string, Literal> littab;
 
     int length = 0;
+    int origin = 0;
     std::string currentBlock;
+
+    std::vector<std::string> extdefs;
+    std::vector<std::string> extrefs;
 };
 
 struct Program{
@@ -58,14 +65,16 @@ struct Program{
 
     int lines = 0;
 
+    bool started = false;
+
     Program() {
         // create a default section/block
 
         // you could also do this in the constructors of the structs but
         // this keeps everything in the same area.
-        currentSection = "DEFAULT";
 
         ControlSection section{};
+        currentSection = "DEFAULT";
         section.currentBlock = "DEFAULT";
         section.blocks.emplace("DEFAULT", ProgramBlock{});
 
