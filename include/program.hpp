@@ -46,6 +46,14 @@ struct Symbol {
     std::string blockName;
 };
 
+struct ModificationRecord {
+    int address;
+    int length; // <---- HALF BYTES HALF BYTES HALF BYTES HALF BYTES HALF BYTES
+    char op = '+';
+
+    std::string symbol;
+};
+
 struct ControlSection {
     std::map<std::string, ProgramBlock> blocks;
     std::unordered_map<std::string, Symbol> symtab;
@@ -57,6 +65,8 @@ struct ControlSection {
 
     std::vector<std::string> extdefs;
     std::vector<std::string> extrefs;
+
+    std::vector<ModificationRecord> modifications;
 };
 
 struct LineRef {
@@ -78,6 +88,9 @@ struct Program{
     int lines = 0;
 
     bool started = false;
+
+    std::string entrySection;
+    std::string entrySymbol;
 
     Program() {
         // create a default section/block

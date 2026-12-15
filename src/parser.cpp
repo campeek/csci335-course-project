@@ -188,6 +188,8 @@ void parseLine(std::string line) {
         defaultSect.currentBlock = "DEFAULT";
         defaultSect.blocks.try_emplace("DEFAULT");
 
+        curProgram.entrySection = label;
+
         curProgram.currentSection = label;
 
         //curSection = curProgram.controlSections[curProgram.currentSection];
@@ -213,6 +215,7 @@ void parseLine(std::string line) {
     } else if(mnem == "END"){ // just store the operand for pass 2 to deal with
         thisLine.operand = operand;
         dumpLiterals(curProgram);
+        curProgram.entrySymbol = operand;
     } else if(mnem == "EQU") { // constant def
         EvalResult result = evalExpression(operand, curSection, curBlock);
         curSection.symtab[label] = {.value = result.value, .relative = result.relocationBalance != 0, .blockName = curSection.currentBlock};
@@ -235,7 +238,9 @@ void parseLine(std::string line) {
             curBlock.locctr = result.value;
         }
     }else if(mnem == "LTORG"){
+        curBlock.lines.push_back(thisLine);
         dumpLiterals(curProgram);
+        return;
     } else if (mnem == "USE") {
         // USE with no operand returns to default block
         // check if operand is empty
@@ -288,11 +293,12 @@ void parseLine(std::string line) {
         
         bool literal = !operand.empty() && operand[0] == '=';
         if(literal){
-            // TODO: check for duplicates here
             auto newLit = Literal{};
             newLit.blockName = curSection.currentBlock;
             parseLiteral(newLit, operand);
-            curSection.littab[operand] = newLit;
+            //curSection.littab[operand] = newLit; bad turtle :<
+
+            curSection.littab.try_emplace(operand, newLit);
         }
 
         // grab opcode from map
@@ -325,7 +331,7 @@ void parseLine(std::string line) {
 
 void generateObjCode(Program& program) {
     for (auto& [name, section] : program.controlSections) {
-        assembleSection(section);
+        assembleSection(section, name);
     }
 }
 
@@ -346,9 +352,10 @@ std::vector<LineRef> getOrderedLines(ControlSection &section) {
     return lines;
 }
 
-void assembleSection(ControlSection& section) {
+void assembleSection(ControlSection& section, std::string sectionName) {
     std::optional<int> baseAddr;
 
+    section.modifications.clear();
     for (auto [line, block] : getOrderedLines(section)) {
         int address = section.origin + block->startAddr + line->address;
 
@@ -375,7 +382,7 @@ void assembleSection(ControlSection& section) {
         }
 
         if (line->mnemonic == "WORD") {
-            assembleWord(*line, section, address);
+            assembleWord(*line, section, sectionName, address);
             continue;
         }
 
@@ -384,8 +391,18 @@ void assembleSection(ControlSection& section) {
         } else if (line->opcode.format == 2) {
             assembleFormat2(*line);
         } else if (line->opcode.format > 2){
-            assembleFormat34(*line, section, address, baseAddr);
+            assembleFormat34(*line, section, sectionName, address, baseAddr);
         }
+    }
+
+    for (const auto& mod : section.modifications) {
+        std::cout << std::format(
+            "M^{:06X}^{:02X}^{}{}\n",
+            mod.address,
+            mod.length,
+            mod.op,
+            mod.symbol
+        );
     }
 }
 
@@ -430,7 +447,7 @@ void assembleFormat2(SourceLine &line) {
     line.objectCode = {line.opcode.opcode, (r1<<4) | r2};
 }
 
-void assembleFormat34(SourceLine& line, const ControlSection& section, int address, std::optional<int> baseAddress) {
+void assembleFormat34(SourceLine& line, ControlSection& section, std::string sectionName, int address, std::optional<int> baseAddress) {
     bool n = true;
     bool i = true;
     bool x = false;
@@ -479,7 +496,14 @@ void assembleFormat34(SourceLine& line, const ControlSection& section, int addre
         if (field < 0 || field > 0xfffff)
             throw AssemblerException("Operand exceeds 20 bits", line.lineNumber);
 
-        // TODO: modification records
+        if (target.external || target.relative) { // needs M record
+            section.modifications.push_back({
+            .address = address + 1,
+            .length = 5,
+            .op = '+',
+            .symbol = target.external? target.externalName : sectionName});
+        }
+
     } else {
         // format 3
         if (target.external)
@@ -495,7 +519,7 @@ void assembleFormat34(SourceLine& line, const ControlSection& section, int addre
             // check pc-relative
             int displacement = target.value - (address+3);
 
-            if (displacement >= -2048 || displacement <= 2047) {
+            if (displacement >= -2048 && displacement <= 2047) {
                 p = true;
                 field = displacement & 0xfff;
             } else if (baseAddress.has_value()) {
@@ -531,7 +555,7 @@ void assembleByte(SourceLine &line) {
     line.objectCode = encodeByte(line.operand);
 }
 
-void assembleWord(SourceLine &line, const ControlSection &section, int address) {
+void assembleWord(SourceLine &line, ControlSection &section, std::string sectionName, int address) {
     ResolvedOperand target = resolveOperand(line.operand, section, address);
 
     if (target.value < -0x800000 || target.value > 0xfffffff)
@@ -544,7 +568,13 @@ void assembleWord(SourceLine &line, const ControlSection &section, int address) 
         static_cast<int>((value >> 8) & 0xff),
         static_cast<int>(value&0xff)};
 
-    //TODO: modification records for rel and external ops
+    if (target.external || target.relative) {
+        section.modifications.push_back({
+        .address = address,
+        .length = 6,
+        .op = '+',
+        .symbol = target.external? target.externalName : sectionName});
+    }
 }
 
 Program readAsm(const std::vector<std::string>& sourceLines){
@@ -637,8 +667,8 @@ std::vector<int> encodeByte(const std::string &operand) {
 static void parseLiteral(Literal& lit, const std::string operand) {
     if (operand[2] == '\'') {
         if (operand.back() == '\'') {
-            lit.value = operand.substr(3, operand.length()-4);
-            lit.length = byteLength(operand.substr(1, operand.length()-1));
+            lit.value = operand.substr(1);
+            lit.length = byteLength(lit.value);
         }
     }
 }
@@ -652,6 +682,19 @@ void dumpLiterals(Program &program) {
         if(!lit.dumped) {
             lit.address = curBlock.locctr;
             lit.dumped = true;
+
+            // so pass 2 knows to allocate mem for literals
+            // we make "fake" source lines :)))))
+            SourceLine literalLine{};
+
+            literalLine.lineNumber = curProgram.lines;
+            literalLine.address = curBlock.locctr;
+            literalLine.label = "*";
+
+            literalLine.mnemonic = "BYTE";
+            literalLine.operand = lit.value;
+
+            curBlock.lines.push_back(std::move(literalLine));
 
             curBlock.locctr += lit.length;
             curBlock.length = std::max(curBlock.length, curBlock.locctr);
@@ -779,4 +822,136 @@ std::string formatObjectCode(const std::vector<int> &bytes) {
     }
 
     return result;
+}
+
+std::vector<std::string> generateModRecords(const ControlSection &section) {
+    std::vector<std::string> records;
+
+    for (const ModificationRecord& mod : section.modifications) {
+        records.push_back(std::format(
+            "M^{:06X}^{:02X}^{}{}",
+            mod.address,
+            mod.length,
+            mod.op,
+            mod.symbol
+        ));
+    }
+
+    return records;
+}
+
+std::vector<std::string> generateObjectProgram(const Program &prog) {
+    std::vector<std::string> records;
+
+    for (const auto& [name, section] : prog.controlSections) {
+        // H rec
+        records.push_back(std::format(
+        "H^{:<6}^{:06X}^{:06X}",
+        name,
+        section.origin,
+        section.length
+        ));
+
+        // D rec
+        if (!section.extdefs.empty()) {
+            std::string record = "D";
+
+            for (const auto& name: section.extdefs) {
+                const Symbol sym = section.symtab.at(name);
+
+                int address = resolveSymbol(section, sym);
+
+                record += std::format(
+                    "^{:<6}^{:06X}",
+                    name,
+                    address
+                    );
+            }
+            records.push_back(record);
+        }
+
+        // R rec
+        if (!section.extrefs.empty()) {
+            std::string record = "R";
+
+            for (const auto& name : section.extrefs) {
+                record += std::format("^{:<6}", name);
+            }
+            records.push_back(record);
+        }
+
+        //T recs TODO : extract all this shit later
+        std::vector<ObjectChunk> chunks;
+
+        for (const auto& [name, block]: section.blocks) {
+            for (const auto& line : block.lines) {
+                if (line.objectCode.empty()) continue;
+
+                chunks.push_back({
+                .address = section.origin + block.startAddr + line.address,
+                .bytes = &line.objectCode});
+            }
+        }
+
+        std::vector<std::string> tRecords;
+        std::vector<int> buffer;
+
+        int recordStart = 0;
+
+        auto flush = [&]() {
+            if (buffer.empty()) return;
+
+            tRecords.push_back(std::format(
+            "T^{:06X}^{:02X}^{}",
+            recordStart,
+                buffer.size(),
+                formatObjectCode(buffer)));
+
+            buffer.clear();
+        };
+
+        for (const auto& chunk : chunks) {
+            int address = chunk.address;
+
+            for (int byte: *chunk.bytes) {
+                if (!buffer.empty() && (buffer.size() == 30 || address != recordStart + static_cast<int>(buffer.size()))) {
+                    flush();
+                }
+
+                if (buffer.empty())
+                    recordStart = address;
+
+                buffer.push_back(byte);
+                address++;
+            }
+        }
+
+        flush();
+
+        records.insert(records.end(),tRecords.begin(), tRecords.end());
+
+        auto modRecords = generateModRecords(section);
+        records.insert(records.end(), modRecords.begin(), modRecords.end());
+
+        // E rec
+        records.push_back(generateEndRecord(prog, name, section));
+    }
+
+    return records;
+}
+
+std::string generateEndRecord(const Program &program, const std::string &sectionName, const ControlSection &section) {
+    if (sectionName != program.entrySection)
+        return "E";
+
+    int address = section.origin;
+
+    if (!program.entrySymbol.empty()) {
+        const auto& symbol =
+            section.symtab.at(program.entrySymbol);
+
+        address = resolveSymbol(section, symbol);
+    }
+
+    return std::format("E^{:06X}", address);
 }

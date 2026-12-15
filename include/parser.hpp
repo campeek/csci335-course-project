@@ -19,19 +19,28 @@ extern std::unordered_map<std::string, OpCode> optab;
 //extern std::unordered_map<std::string, int> symtab;
 //extern std::unordered_map<std::string, Literal> littab;
 
+struct ObjectChunk {
+    int address;
+    const std::vector<int>* bytes;
+};
+
 int byteLength(std::string op);
 void parseLine(std::string line);
 
 void generateObjCode(Program& program);
+std::vector<std::string> generateModRecords(const ControlSection& section);
+std::vector<std::string> generateObjectProgram(const Program& prog);
+
+std::string generateEndRecord(const Program& program, const std::string& sectionName, const ControlSection& section);
 
 std::vector<LineRef> getOrderedLines(ControlSection& section);
-void assembleSection(ControlSection& section);
+void assembleSection(ControlSection& section, std::string sectionName);
 
 void assembleFormat1(SourceLine& line);
 void assembleFormat2(SourceLine& line);
-void assembleFormat34(SourceLine& line, const ControlSection& section, int address, std::optional<int> baseAddress);
+void assembleFormat34(SourceLine& line, ControlSection& section, std::string sectionName, int address, std::optional<int> baseAddress);
 void assembleByte(SourceLine& line);
-void assembleWord(SourceLine& line, const ControlSection& section, int address);
+void assembleWord(SourceLine& line, ControlSection& section, std::string sectionName, int address);
 
 ResolvedOperand resolveOperand(const std::string& operand, const ControlSection& section, int address);
 

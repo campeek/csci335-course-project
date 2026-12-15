@@ -515,6 +515,9 @@ void doCurses() {
         populateMemoryTab(ui, prog);
         ui.panes.at(PaneId::Source).lines = sourceLines;
         ui.panes.at(PaneId::Intermediate).lines = listingLines;
+
+        ui.panes.at(PaneId::ObjectProgram).lines = generateObjectProgram(prog);
+        ui.panes.at(PaneId::ObjectProgram).scrollOffset = 0;
     } catch (const AssemblerException& e) {
         ui.errorMessage = std::format("LINE {}: {}", e.lineNumber, e.what());
     } catch (const std::exception& e) {
