@@ -177,7 +177,7 @@ void drawPane(const Pane& pane, bool focused) {
 void drawHeader(const UIState& ui) {
     werase(ui.headerWin);
 
-    mvwprintw(ui.headerWin, 0, 1, "SIC/XE Assembler :)");
+    mvwprintw(ui.headerWin, 0, 1, "SIC/XE Assembler");
 
     const char* tabs = ui.activeTab == Tab::Assembly ?
     "[ ASSEMBLY ]    SYMBOLS+MEMORY" :
