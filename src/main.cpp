@@ -201,8 +201,8 @@ void drawFooter(const UIState& ui) {
     }
     else {
         mvwprintw(ui.footerWin, 0, 1,
-            "[TAB] Tabs  [AS] Focus  [Arrows | WS] Scroll  "
-            "[O] Open  [R] Assemble  [Q] Quit");
+            "[TAB] Tabs  [AD] Focus  [Arrows | WS] Scroll  "
+            "[Q] Quit");
     }
 
     wnoutrefresh(ui.footerWin);
