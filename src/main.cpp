@@ -8,6 +8,7 @@
 #include "gui.hpp"
 #include "parser.hpp"
 #include <algorithm>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -17,6 +18,8 @@
 
 std::vector<std::string> sourceLines;
 std::vector<std::string> listingLines;
+
+std::string sourcePath;
 
 size_t sourceOffset = 0;
 size_t listingOffset = 0;
@@ -466,6 +469,42 @@ void populateMemoryTab(UIState& ui, const Program& program) {
     populateLiterals(ui, section);
 }
 
+void writeFiles(const Program& program, const std::filesystem::path& sourcePath) {
+    auto outputPath = sourcePath;
+
+    outputPath.replace_extension(".obj");
+
+    std::ofstream objOut(outputPath);
+
+    if (!objOut)
+        throw AssemblerException("Unable to open object output file");
+
+    for (const auto& record: generateObjectProgram(program)) {
+        objOut<<record<<'\n';
+    }
+    objOut.close();
+
+    if (!objOut)
+        throw AssemblerException("Unable to write object output file");
+
+    outputPath.replace_extension(".lst");
+
+    std::ofstream intOut(outputPath);
+
+    if (!intOut)
+        throw AssemblerException("Unable to open listing output file");
+
+    for (const auto& line : listingLines) {
+        intOut << line << '\n';
+    }
+
+    intOut.close();
+
+    if (!intOut)
+        throw AssemblerException("Unable to write listing output file");
+
+}
+
 void assemble() {
 
     prog = readAsm(sourceLines);
@@ -486,6 +525,9 @@ void assemble() {
             }
         }
     }
+
+    writeFiles(prog, sourcePath);
+
 
     //generateObjCode(prog);
 }
@@ -594,7 +636,9 @@ int main(int argc, char* argv[]){
         std::cerr << "no arguments :(((\n";
         return 1;
     }
-    loadSource(argv[1]);
+
+    sourcePath = argv[1];
+    loadSource(sourcePath);
     sourceLines = preprocess(sourceLines);
     doCurses();
 

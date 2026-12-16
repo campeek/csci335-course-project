@@ -100,10 +100,11 @@ struct Program{
         // this keeps everything in the same area.
 
         ControlSection section{};
-        currentSection = "DEFAULT";
+        currentSection = "NONAME";
+        entrySection = "NONAME";
         section.currentBlock = "DEFAULT";
         section.blocks.emplace("DEFAULT", ProgramBlock{});
 
-        controlSections.emplace("DEFAULT", std::move(section));
+        controlSections.emplace("NONAME", std::move(section));
     }
 };

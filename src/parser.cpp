@@ -918,6 +918,8 @@ std::vector<std::string> generateObjectProgram(const Program &prog) {
             }
         }
 
+        std::ranges::sort(chunks, {}, &ObjectChunk::address);
+
         std::vector<std::string> tRecords;
         std::vector<int> buffer;
 
