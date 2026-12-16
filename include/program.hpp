@@ -11,6 +11,7 @@
 #include <optional>
 #include "literal.hpp"
 #include "opcode.hpp"
+#include "macro_processor.hpp"
 
 #include <map>
 
@@ -77,8 +78,8 @@ struct LineRef {
 struct ResolvedOperand {
     int value = 0;
     bool relative = false;
-    bool external = false;
-    std::string externalName;
+
+    std::vector<ExternalTerm> externalTerms;
 };
 
 struct Program{

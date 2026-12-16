@@ -125,10 +125,12 @@ EvalResult evalExpression(std::string operand, ControlSection &curSection,
 }
 void parseLine(std::string line) {
 
-    if (line.find_first_not_of(" \t\r\n") == std::string::npos) return;
+
+    size_t first = line.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return;
 
     curProgram.lines++;
-    if (line.at(0) == '.')
+    if (line[first] == '.')
         return;
     // if line doesn't have a label, it has to start with a space
     bool hasLabel = !line.empty() && !std::isspace(static_cast<unsigned char>(line[0]));
@@ -145,9 +147,17 @@ void parseLine(std::string line) {
 
     // grab label if it exists
     if(hasLabel) {
-        iss >> label >> mnem >> operand;
+        iss >> label >> mnem;
     } else {
-        iss >> mnem >> operand;
+        iss >> mnem;
+    }
+
+    // skip white space
+    iss >> std::ws;
+
+    // only grab if it's not a comment
+    if (iss.peek() != '.' && iss.peek() != EOF) {
+        iss >> operand;
     }
 
     // we need the current programblock we're working with
@@ -363,7 +373,7 @@ void assembleSection(ControlSection& section, std::string sectionName) {
         if (line->mnemonic == "BASE") {
             ResolvedOperand target = resolveOperand(line->operand, section, address);
 
-            if (target.external || !target.relative)
+            if (!target.externalTerms.empty() || !target.relative)
                 throw AssemblerException("BASE requires a local relative address", line->lineNumber);
 
             baseAddr = target.value;
@@ -447,6 +457,16 @@ void assembleFormat2(SourceLine &line) {
     line.objectCode = {line.opcode.opcode, (r1<<4) | r2};
 }
 
+void addExternalModification(ControlSection& section, const ResolvedOperand& operand, int address, int length) {
+    for (const auto& term : operand.externalTerms) {
+        section.modifications.push_back({
+        .address = address,
+        .length = length,
+        .op = term.coeff > 0 ? '+' : '-',
+        .symbol = term.symbol});
+    }
+}
+
 void assembleFormat34(SourceLine& line, ControlSection& section, std::string sectionName, int address, std::optional<int> baseAddress) {
     bool n = true;
     bool i = true;
@@ -496,17 +516,19 @@ void assembleFormat34(SourceLine& line, ControlSection& section, std::string sec
         if (field < 0 || field > 0xfffff)
             throw AssemblerException("Operand exceeds 20 bits", line.lineNumber);
 
-        if (target.external || target.relative) { // needs M record
+        if (target.relative) { // needs M record
             section.modifications.push_back({
             .address = address + 1,
             .length = 5,
             .op = '+',
-            .symbol = target.external? target.externalName : sectionName});
+            .symbol = sectionName});
         }
+
+        addExternalModification(section, target, address, 5);
 
     } else {
         // format 3
-        if (target.external)
+        if (!target.externalTerms.empty())
             throw AssemblerException("External ref requires format 4", line.lineNumber);
 
         if (!target.relative) {
@@ -568,13 +590,15 @@ void assembleWord(SourceLine &line, ControlSection &section, std::string section
         static_cast<int>((value >> 8) & 0xff),
         static_cast<int>(value&0xff)};
 
-    if (target.external || target.relative) {
+    if (target.relative) {
         section.modifications.push_back({
         .address = address,
         .length = 6,
         .op = '+',
-        .symbol = target.external? target.externalName : sectionName});
+        .symbol = sectionName});
     }
+
+    addExternalModification(section, target, address, 6);
 }
 
 Program readAsm(const std::vector<std::string>& sourceLines){
@@ -767,21 +791,22 @@ ResolvedOperand resolveOperand(const std::string &operand, const ControlSection 
         return {.value = resolveSymbol(section, symbol), .relative = symbol.relative};
     }
 
-    // external ref
-    if (std::ranges::find(section.extrefs, operand) != section.extrefs.end()) {
-        return {.value = 0, .external = true, .externalName = operand};
-    }
-
     // new resolver so we can reuse the expression parser
     SymbolResolver resolver = [&](const std::string& name) -> EvalResult {
         auto itr = section.symtab.find(name);
 
-        if (itr == section.symtab.end())
-            throw std::runtime_error("Undefined symbol: " + name);
+        if (itr != section.symtab.end()) {
+            const Symbol &symbol = itr->second;
 
-        const Symbol symbol = itr->second;
+            return {.value = resolveSymbol(section, symbol), .relocationBalance = symbol.relative? 1 : 0};
+        }
 
-        return {.value = resolveSymbol(section, symbol), .relocationBalance = symbol.relative ? 1 : 0};
+        // extern
+        if (std::ranges::find(section.extrefs, name) != section.extrefs.end()) {
+            return {.value = 0, .relocationBalance = 0, .externalTerms = {{name, 1}}};
+        }
+
+        throw std::runtime_error("Undefined symbol: " + name);
     };
 
     auto tokens = tokenize(operand);
@@ -794,7 +819,7 @@ ResolvedOperand resolveOperand(const std::string &operand, const ControlSection 
         throw std::runtime_error("Invalid relative expr");
     }
 
-    return {.value = result.value, .relative = result.relocationBalance==1};
+    return {.value = result.value, .relative = result.relocationBalance==1, .externalTerms = std::move(result.externalTerms)};
 }
 
 std::vector<std::string> split(const std::string& str, char sep) {

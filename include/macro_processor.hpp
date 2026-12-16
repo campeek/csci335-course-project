@@ -51,9 +51,37 @@ struct ExprNode {
     std::unique_ptr<ExprNode> right;
 };
 
+struct ExternalTerm {
+    std::string symbol;
+    int coeff = 1;
+};
+
 struct EvalResult {
     int value;
     int relocationBalance;
+
+    std::vector<ExternalTerm> externalTerms;
 };
+
+struct Macro {
+    std::vector<std::string> parameters;
+    std::vector<std::string> body;
+};
+
+struct MacroLine {
+    std::string label;
+    std::string mnem;
+    std::string operand;
+};
+
+using MacroTable = std::unordered_map<std::string, Macro>;
+
+std::vector<std::string> preprocess(const std::vector<std::string>& source);
+std::string substituteParams(const std::string& line, const std::unordered_map<std::string, std::string>& arguments);
+std::vector<std::string> expandMacro(const Macro& macroDef, const std::vector<std::string>& arguments);
+
+void processLines(const std::vector<std::string>& lines, MacroTable& macros, std::vector<std::string>& output, int depth);
+
+Macro collectMacro(const std::vector<std::string>& lines, int& index);
 
 using SymbolResolver = std::function<EvalResult(const std::string&)>;

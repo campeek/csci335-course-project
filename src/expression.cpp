@@ -165,6 +165,18 @@ std::unique_ptr<ExprNode> parseFactor(TokenStream& stream) {
     throw std::runtime_error("Invalid symbol");
 }
 
+EvalResult combineTerms(EvalResult lh, const EvalResult &rh, int sign) {
+    lh.value += sign * rh.value;
+    lh.relocationBalance += sign * rh.relocationBalance;
+
+    for (auto term : rh.externalTerms) {
+        term.coeff *= sign;
+        lh.externalTerms.push_back(std::move(term));
+    }
+
+    return lh;
+}
+
 EvalResult evaluate(const ExprNode& node, const SymbolResolver& resolve, int location) {
     // handle non-operator cases
     switch (node.type) {
@@ -185,21 +197,15 @@ EvalResult evaluate(const ExprNode& node, const SymbolResolver& resolve, int loc
     // now we have both sides fully evaluated, we just do the math
     char op = node.value.at(0);
     if (op == '+') {
-        return{
-            .value = left.value + right.value,
-            .relocationBalance = left.relocationBalance + right.relocationBalance
-        };
+        return combineTerms(std::move(left), right, 1);
     }
     if (op == '-') {
-        return{
-            .value = left.value - right.value,
-            .relocationBalance = left.relocationBalance - right.relocationBalance
-        };
+        return combineTerms(std::move(left), right, -1);
     }
     if (op == '*') {
         // multiplication and division are strictly absolute
         // so if we're working with relatives, freak out
-        bool bal = (left.relocationBalance != 0 || right.relocationBalance != 0);
+        bool bal = (left.relocationBalance != 0 || right.relocationBalance != 0 || !left.externalTerms.empty() || !right.externalTerms.empty());
         if (bal) {
             throw std::runtime_error("Invalid relocation balance");
         }

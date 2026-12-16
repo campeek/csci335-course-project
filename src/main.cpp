@@ -595,7 +595,14 @@ int main(int argc, char* argv[]){
         return 1;
     }
     loadSource(argv[1]);
+    sourceLines = preprocess(sourceLines);
     doCurses();
+
+    /*std::vector<std::string> preprocessed = preprocess(sourceLines);
+
+    for (std::string line : preprocessed) {
+        std::cout << line << "\n";
+    }*/
     //assemble();
     //generateObjCode(prog);
     return 0;
